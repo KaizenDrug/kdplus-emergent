@@ -218,7 +218,7 @@ export default function Products() {
     try { await updateProductFields(product, { category_id: categoryId }, "Category"); } catch {}
   };
 
-  const catName = (id) => categories.find((c) => c.id === id)?.name || "—";
+  const catName = (id) => categories.find((c) => c.id === id)?.name || "-";
   const startNewProduct = async () => {
     setPreparingProduct(true);
     try {
@@ -230,16 +230,7 @@ export default function Products() {
       toast.warning("SKU will be assigned when the product is saved");
     } finally { setPreparingProduct(false); }
   };
-  const exportProducts = async () => {
-    try {
-      const { data } = await api.get("/products/export/csv");
-      const url = URL.createObjectURL(new Blob([data.csv], { type: "text/csv;charset=utf-8" }));
-      const a = document.createElement("a");
-      a.href = url; a.download = data.filename || "kdplus-products.csv"; a.click();
-      URL.revokeObjectURL(url);
-      toast.success(`Exported ${data.count} product${data.count === 1 ? "" : "s"}`);
-    } catch (e) { toast.error(apiError(e.response?.data?.detail) || "Export failed"); }
-  };
+  const [exportOpen, setExportOpen] = useState(false);
   const filtered = useMemo(() => products.filter((p) => {
     if (statusFilter === "active" && p.active === false) return false;
     if (statusFilter === "inactive" && p.active !== false) return false;
@@ -269,18 +260,18 @@ export default function Products() {
 
   return (
     <div>
-      <PageHeader title="Products" subtitle={`${filtered.length} matching items · ${products.length} total in catalog`}>
+      <PageHeader title="Products" subtitle={`${filtered.length} matching items � ${products.length} total in catalog`}>
         <Button variant="outline" onClick={() => setColumnsOpen(true)} data-testid="product-customize-columns"><SlidersHorizontal className="w-4 h-4 mr-1" />Customize Columns</Button>
         <Button variant="outline" onClick={() => setCatOpen(true)} data-testid="manage-categories-btn"><Tags className="w-4 h-4 mr-1" />Categories</Button>
-        <Button variant="outline" onClick={exportProducts} data-testid="export-products-btn"><FileDown className="w-4 h-4 mr-1" />Export Products</Button>
+        <Button variant="outline" onClick={() => setExportOpen(true)} data-testid="export-products-btn"><FileDown className="w-4 h-4 mr-1" />Export Products</Button>
         <Button variant="outline" onClick={() => setImportOpen(true)} data-testid="import-csv-btn"><Upload className="w-4 h-4 mr-1" />Import CSV</Button>
-        <Button onClick={startNewProduct} disabled={preparingProduct} data-testid="add-product-btn" className="bg-primary hover:bg-teal-800"><Plus className="w-4 h-4 mr-1" />{preparingProduct ? "Preparing…" : "New Product"}</Button>
+        <Button onClick={startNewProduct} disabled={preparingProduct} data-testid="add-product-btn" className="bg-primary hover:bg-teal-800"><Plus className="w-4 h-4 mr-1" />{preparingProduct ? "Preparing." : "New Product"}</Button>
       </PageHeader>
 
       <Card className="p-3 mb-4 flex flex-wrap gap-3 items-center">
         <div className="relative w-full sm:min-w-[220px] sm:flex-1">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} data-testid="product-search" placeholder="Search name, generic, SKU, barcode…"
+          <input value={q} onChange={(e) => setQ(e.target.value)} data-testid="product-search" placeholder="Search name, generic, SKU, barcode."
             className="w-full pl-9 pr-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
         </div>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
@@ -358,14 +349,14 @@ export default function Products() {
                     if (["track_inventory", "track_lots", "track_expiry", "discount_eligible"].includes(key)) return <td key={key} className="px-4 py-2.5"><InlineChoice value={p[key] ? "true" : "false"} options={[["true", "Yes"], ["false", "No"]]} disabled={!canEditProducts || (p.product_type === "PROMO" && key !== "discount_eligible")} label={`${PRODUCT_COLUMNS[key].label} for ${p.name}`} testId={`inline-${key}-${p.id}`} onSave={(value) => updateProductFields(p, { [key]: value === "true" }, PRODUCT_COLUMNS[key].label)} /></td>;
                     if (key === "product_type") return <td key={key} className="px-4 py-2.5"><button type="button" disabled={!canEditProducts} onClick={() => setEditing(p)} className="text-primary underline disabled:text-slate-600 disabled:no-underline" title="Configure product type and included products">{p.product_type === "PROMO" ? "Promotional SKU" : "Regular"}</button></td>;
                     let value = p[key];
-                    if (key === "consumption") value = consumptionState === "loading" ? "Loading…" : consumptionState === "error" ? "—"
+                    if (key === "consumption") value = consumptionState === "loading" ? "Loading." : consumptionState === "error" ? "-"
                       : `${Number(consumption?.byProduct[p.id]?.[consumptionBasis] || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / ${consumptionBasis === "daily" ? "day" : consumptionBasis === "weekly" ? "week" : "30 days"}`;
                     if (key === "supplier") value = suppliers.find((s) => s.id === p.supplier_id)?.company;
                     if (key === "stock_value") value = peso(levelByProduct[p.id]?.stock_value || 0);
                     if (key === "latest_cost") value = peso(p.latest_cost || 0);
                     if (key === "product_type") value = p.product_type === "PROMO" ? "Promotional SKU" : "Regular";
                     if (["track_inventory", "track_lots", "track_expiry", "discount_eligible"].includes(key)) value = value ? "Yes" : "No";
-                    return <td key={key} className={`px-4 py-2.5 ${PRODUCT_COLUMNS[key].numeric ? "text-right" : ""}`}>{value ?? "—"}</td>;
+                    return <td key={key} className={`px-4 py-2.5 ${PRODUCT_COLUMNS[key].numeric ? "text-right" : ""}`}>{value ?? "-"}</td>;
                   })}
                   <td className="px-4 py-2.5 text-right">
                     <div className="inline-flex items-center gap-1">
@@ -384,7 +375,7 @@ export default function Products() {
           </table>
         </div>
         {filtered.length > 0 && <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 text-sm text-slate-500">
-          <span>Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, sortedProducts.length)} of {sortedProducts.length}</span>
+          <span>Showing {(page - 1) * pageSize + 1}-{Math.min(page * pageSize, sortedProducts.length)} of {sortedProducts.length}</span>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</Button>
             <span>Page {page} of {pageCount}</span>
@@ -400,6 +391,7 @@ export default function Products() {
         onSave={saveColumns} onDefaultSaved={setDefaultColumns} />}
       {editing && <ProductDialog product={editing} products={products} categories={categories} suppliers={suppliers} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
       {importOpen && <ImportDialog onClose={() => setImportOpen(false)} onDone={() => { setImportOpen(false); load(); }} />}
+      {exportOpen && <ProductExportDialog store={store} onClose={() => setExportOpen(false)} />}
       {catOpen && <CategoryDialog products={products} onClose={() => setCatOpen(false)} onChanged={loadCats} />}
       {statusTarget && (
         <Dialog open={true} onOpenChange={(open) => { if (!open && !statusBusy) setStatusTarget(null); }}>
@@ -415,7 +407,7 @@ export default function Products() {
                   setStatusTarget(null);
                 } catch (_) { /* updateProductFields displays the error; keep the dialog open. */ }
                 finally { setStatusBusy(false); }
-              }}>{statusBusy ? "Saving…" : statusTarget.active === false ? "Reactivate" : "Deactivate"}</Button>
+              }}>{statusBusy ? "Saving." : statusTarget.active === false ? "Reactivate" : "Deactivate"}</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -430,12 +422,92 @@ export default function Products() {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setDeleting(null)} disabled={deleteBusy}>Cancel</Button>
-              <Button variant="destructive" onClick={deleteProduct} disabled={deleteBusy} data-testid="confirm-delete-product">{deleteBusy ? "Deleting…" : "Delete Product"}</Button>
+              <Button variant="destructive" onClick={deleteProduct} disabled={deleteBusy} data-testid="confirm-delete-product">{deleteBusy ? "Deleting." : "Delete Product"}</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
       )}
     </div>
+  );
+}
+
+const EXPORT_LABELS = {
+  sku: "SKU",
+  fda_reg_no: "FDA Registration Number",
+  average_consumption_daily: "Average Consumption (units/day)",
+  average_consumption_weekly: "Average Consumption (units/week)",
+  average_consumption_30_days: "Average Consumption (units/30 days)",
+};
+
+function ProductExportDialog({ store, onClose }) {
+  const [options, setOptions] = useState(null);
+  const [selected, setSelected] = useState([]);
+  const [loadError, setLoadError] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.get("/products/export/columns").then(({ data }) => {
+      if (cancelled) return;
+      setOptions(data);
+      setSelected(data.defaults);
+    }).catch(() => { if (!cancelled) setLoadError(true); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const download = async () => {
+    setBusy(true);
+    try {
+      const columns = options.columns.filter((field) => selected.includes(field)).join(",");
+      const { data } = await api.get("/products/export/csv", { params: { columns, store_id: store } });
+      const url = URL.createObjectURL(new Blob([data.csv], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = data.filename || "kdplus-products.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+      toast.success(`Exported ${data.count} product${data.count === 1 ? "" : "s"}`);
+      onClose();
+    } catch (error) {
+      toast.error(apiError(error.response?.data?.detail) || "Export failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader><DialogTitle>Export Products</DialogTitle></DialogHeader>
+        <p className="text-sm text-slate-600">
+          Choose the CSV columns for the whole catalog. Consumption uses net units sold for {ACTIVE_STORES.find((branch) => branch.id === store)?.name || "the selected store"} over the last 30 completed days.
+        </p>
+        {loadError && <p role="alert" className="text-sm text-red-700">Export columns could not be loaded. Reopen Export Products to retry.</p>}
+        {!options && !loadError && <p role="status">Loading export columns.</p>}
+        {options && <>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setSelected(options.columns)}>Select all</Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setSelected([])}>Clear all</Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setSelected(options.defaults)}>Restore defaults</Button>
+          </div>
+          <fieldset disabled={busy} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {options.columns.map((field) => (
+              <label key={field} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={selected.includes(field)} onChange={(event) => {
+                  const checked = event.target.checked;
+                  setSelected((previous) => checked ? [...previous, field] : previous.filter((item) => item !== field));
+                }} />
+                {EXPORT_LABELS[field] || PRODUCT_COLUMNS[field]?.label || field.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase())}
+              </label>
+            ))}
+          </fieldset>
+        </>}
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button disabled={busy || !selected.length} onClick={download}>{busy ? "Exporting." : "Download CSV"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -492,7 +564,7 @@ function CategoryDialog({ products, onClose, onChanged }) {
               <div key={c.id} className="flex items-center justify-between px-3 py-2.5" data-testid={`category-row-${c.id}`}>
                 <div>
                   <div className="text-sm font-semibold text-slate-800">{c.name}</div>
-                  <div className="text-xs text-slate-400">{c.shelf_code ? `Shelf ${c.shelf_code} · ` : ""}{n} product{n === 1 ? "" : "s"}</div>
+                  <div className="text-xs text-slate-400">{c.shelf_code ? `Shelf ${c.shelf_code} � ` : ""}{n} product{n === 1 ? "" : "s"}</div>
                 </div>
                 <button onClick={() => del(c)} data-testid={`delete-category-${c.id}`} title={n ? "Reassign products before deleting" : "Delete"}
                   className="text-red-500 hover:bg-red-50 p-1.5 rounded disabled:opacity-30 disabled:cursor-not-allowed" disabled={n > 0}>
@@ -535,7 +607,7 @@ function ImportDialog({ onClose, onDone }) {
   };
   const commit = async () => {
     setBusy(true);
-    try { const { data } = await api.post("/products/import/commit", { csv, overwrite_duplicates: true }); toast.success(`Created ${data.created} · updated ${data.updated} · errors ${data.errors}`); onDone(); }
+    try { const { data } = await api.post("/products/import/commit", { csv, overwrite_duplicates: true }); toast.success(`Created ${data.created} � updated ${data.updated} � errors ${data.errors}`); onDone(); }
     catch (e) { toast.error(e.response?.data?.detail || "Import failed"); } finally { setBusy(false); }
   };
   const tone = { new: "bg-emerald-100 text-emerald-700", duplicate: "bg-amber-100 text-amber-700", error: "bg-red-100 text-red-700" };
@@ -632,7 +704,7 @@ function ProductDialog({ product, products, categories, suppliers, onClose, onSa
 
   // NOTE: `inp` is a plain render helper that is CALLED (not used as a JSX
   // component like <Inp/>). Declaring an inline component and rendering it as
-  // an element remounts its <input> on every keystroke → focus loss. Calling a
+  // an element remounts its <input> on every keystroke  focus loss. Calling a
   // function that returns JSX reconciles by position and preserves focus.
   const inp = (k, label, opts = {}) => (
     <label className="block"><span className="text-[11px] font-bold uppercase text-slate-500">{label}</span>
@@ -663,7 +735,7 @@ function ProductDialog({ product, products, categories, suppliers, onClose, onSa
                   <label><span className="text-[10px] font-bold uppercase text-slate-500">Regular product</span>
                     <Select value={component.product_id} onValueChange={(v) => updateComponent(index, "product_id", v)}>
                       <SelectTrigger className="mt-1 bg-white" data-testid={`promo-component-${index}`}><SelectValue placeholder="Select product" /></SelectTrigger>
-                      <SelectContent>{regularProducts.map((p) => <SelectItem key={p.id} value={p.id} disabled={(f.components || []).some((c, i) => i !== index && c.product_id === p.id)}>{p.name} · {p.sku}</SelectItem>)}</SelectContent>
+                      <SelectContent>{regularProducts.map((p) => <SelectItem key={p.id} value={p.id} disabled={(f.components || []).some((c, i) => i !== index && c.product_id === p.id)}>{p.name} � {p.sku}</SelectItem>)}</SelectContent>
                     </Select>
                   </label>
                   <label><span className="text-[10px] font-bold uppercase text-slate-500">Qty deducted</span>
@@ -690,14 +762,14 @@ function ProductDialog({ product, products, categories, suppliers, onClose, onSa
             <Select value={f.tax_mode} onValueChange={(v) => set("tax_mode", v)}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="VAT">VATable (12%)</SelectItem><SelectItem value="EXEMPT">VAT-Exempt</SelectItem><SelectItem value="ZERO">Zero-Rated</SelectItem></SelectContent></Select></label>
           {f.product_type !== "PROMO" ? (
-            <label className="block"><span className="text-[11px] font-bold uppercase text-slate-500">Cost (₱)</span>
+            <label className="block"><span className="text-[11px] font-bold uppercase text-slate-500">Cost (?)</span>
               <input type="number" value={manualCost} onFocus={(e) => e.currentTarget.select()} onChange={(e) => { setManualCost(e.target.value); setCostEdited(true); }} data-testid="pf-acquisition_cost"
                 className="w-full mt-1 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
             </label>
-          ) : <div className="text-xs text-slate-500 rounded-lg bg-slate-50 p-3 self-end">Cost is calculated from the regular products.</div>}{inp("price", "Selling Price (₱)", { type: "number" })}
-          <div className="sm:col-span-2 text-xs text-slate-500 bg-slate-50 rounded-lg p-2.5">Markup: <b className="text-slate-700">{markup}%</b> · Gross Margin: <b className="text-slate-700">{margin}%</b></div>
+          ) : <div className="text-xs text-slate-500 rounded-lg bg-slate-50 p-3 self-end">Cost is calculated from the regular products.</div>}{inp("price", "Selling Price (?)", { type: "number" })}
+          <div className="sm:col-span-2 text-xs text-slate-500 bg-slate-50 rounded-lg p-2.5">Markup: <b className="text-slate-700">{markup}%</b> � Gross Margin: <b className="text-slate-700">{margin}%</b></div>
           {inp("reorder_level", "Reorder Level", { type: "number" })}{inp("reorder_qty", "Reorder Qty", { type: "number" })}
-          {inp("shelf_code", "Shelf Code", { ph: "A1" })}{inp("storage", "Storage", { ph: "Store below 30°C" })}
+          {inp("shelf_code", "Shelf Code", { ph: "A1" })}{inp("storage", "Storage", { ph: "Store below 30�C" })}
           <div className="sm:col-span-2 flex flex-wrap gap-4 pt-1">
             {[["track_lots", "Track Lots"], ["track_expiry", "Track Expiry"], ["track_inventory", "Track Inventory"], ["discount_eligible", "Discount Eligible"], ["open_price", "Open price at POS"], ["refrigerated", "Refrigerated"]].filter(([k]) => f.product_type !== "PROMO" || !["track_lots", "track_expiry", "track_inventory"].includes(k)).map(([k, l]) => (
               <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!f[k]} onChange={(e) => set(k, e.target.checked)} data-testid={`pf-${k}`} className="w-4 h-4 accent-teal-600" />{l}</label>
@@ -706,7 +778,7 @@ function ProductDialog({ product, products, categories, suppliers, onClose, onSa
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={busy} data-testid="save-product" className="bg-primary hover:bg-teal-800">{busy ? "Saving…" : "Save Product"}</Button>
+          <Button onClick={save} disabled={busy} data-testid="save-product" className="bg-primary hover:bg-teal-800">{busy ? "Saving." : "Save Product"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

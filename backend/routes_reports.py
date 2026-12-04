@@ -339,6 +339,10 @@ async def inventory_valuation(store_id: Optional[str] = None, principal=Depends(
 @router.get("/product-consumption")
 async def product_consumption(store_id: Optional[str] = None,
                               principal=Depends(get_current_principal)):
+    return await calculate_product_consumption(store_id)
+
+
+async def calculate_product_consumption(store_id: Optional[str] = None):
     today = datetime.now(MANILA).date()
     start = datetime.combine(today - timedelta(days=30), time.min, tzinfo=MANILA).astimezone(timezone.utc).isoformat()
     end = datetime.combine(today, time.min, tzinfo=MANILA).astimezone(timezone.utc).isoformat()
