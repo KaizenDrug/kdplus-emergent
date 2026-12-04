@@ -7,6 +7,8 @@ from core import (db, ORG_ID, uid, now_iso, m, D, MANILA,
                   get_current_principal, require_perm, audit, next_number, notify)
 from inventory_lib import record_movement, get_level, set_missing_barcodes
 
+from routes_pos import _reserved_stock_for_store
+
 router = APIRouter(prefix="/api", tags=["inventory"])
 
 
@@ -31,7 +33,7 @@ async def list_registers(store_id: Optional[str] = None, principal=Depends(get_c
 # ---------------- Inventory levels ----------------
 @router.get("/inventory/levels")
 async def inventory_levels(store_id: Optional[str] = None, low_only: bool = False,
-                           principal=Depends(get_current_principal)):
+                           principal=Depends(get_current_principal), include_reserved: bool = False):
     products = await db.products.find({"org_id": ORG_ID, "active": True}, {"_id": 0}).to_list(10000)
     lq = {"org_id": ORG_ID}
     if store_id:
@@ -41,6 +43,7 @@ async def inventory_levels(store_id: Optional[str] = None, low_only: bool = Fals
     for l in levels:
         lmap.setdefault(l["product_id"], 0)
         lmap[l["product_id"]] += float(l["quantity"])
+    reserved = await _reserved_stock_for_store(store_id) if include_reserved and store_id else {}
     rows = []
     for p in products:
         is_promo = p.get("product_type", "REGULAR") == "PROMO"
@@ -61,6 +64,16 @@ async def inventory_levels(store_id: Optional[str] = None, low_only: bool = Fals
                      "supplier_id": p.get("supplier_id"), "status": status,
                      "virtual_promo_stock": is_promo,
                      "stock_value": 0 if is_promo else m(D(qty) * D(p.get("average_cost", 0)))})
+        if include_reserved and store_id:
+            if is_promo and p.get("components"):
+                available = min(
+                    max(D(0), D(lmap.get(c.get("product_id"), 0)) - reserved.get(c.get("product_id"), D(0)))
+                    // D(c.get("quantity") or 1)
+                    for c in p["components"]
+                )
+            else:
+                available = D(qty) - reserved.get(p["id"], D(0))
+            rows[-1]["available_quantity"] = m(max(D(0), available))
     return rows
 
 

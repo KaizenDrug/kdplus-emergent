@@ -240,6 +240,8 @@ export default function POS() {
     return reserved;
   }, [parkedTickets, activeParkedTicketId, productsById]);
 
+  const currentCartStock = useMemo(() => getInventoryRequirements(cart, productsById), [cart, productsById]);
+
   const warnIfStockExceeded = (nextCart, previousCart = cart) => {
     if (!levelsLoaded) return;
     const before = getInventoryRequirements(previousCart, productsById);
@@ -413,7 +415,16 @@ export default function POS() {
           <div className="flex-1 overflow-y-auto p-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
               {filtered.map((p) => {
-                const stk = levels[p.id] ?? 0;
+                const onHand = levels[p.id] ?? 0;
+                const components = p.product_type === "PROMO"
+                  ? Object.entries(getInventoryRequirements([{ product_id: p.id, qty: 1 }], productsById))
+                    .filter(([, required]) => required > 0)
+                  : [];
+                const available = components.length
+                  ? Math.min(onHand, ...components.map(([id, required]) =>
+                    Math.floor((Number(levels[id] || 0) - Number(reservedStock[id] || 0) - Number(currentCartStock[id] || 0)) / required + 1e-9)))
+                  : onHand - Number(reservedStock[p.id] || 0) - Number(currentCartStock[p.id] || 0);
+                const stk = Math.max(0, Number(available.toFixed(2)));
                 const margin = productMargin(p, productsById);
                 return (
                   <button key={p.id} onClick={() => addToCart(p)} data-testid={`product-tile-${p.id}`}
@@ -421,7 +432,7 @@ export default function POS() {
                     className="text-left bg-white border border-slate-200 rounded-xl p-3.5 hover:border-primary hover:shadow-md transition-all active:scale-[0.98]">
                     <div className="flex items-start justify-between">
                       <span className="text-[10px] font-mono text-slate-400">{p.shelf_code}</span>
-                      <span className={`text-[10px] font-bold px-1.5 rounded ${stk <= 0 ? "bg-red-100 text-red-600" : stk <= p.reorder_level ? "bg-amber-100 text-amber-600" : "bg-emerald-100 text-emerald-600"}`}>{stk} {p.uom}</span>
+                      <span className={`text-[10px] font-bold px-1.5 rounded ${stk <= 0 ? "bg-red-100 text-red-600" : stk <= p.reorder_level ? "bg-amber-100 text-amber-600" : "bg-emerald-100 text-emerald-600"}`}>{stk} {p.uom} available</span>
                     </div>
                     <div className="text-base font-semibold text-slate-800 leading-snug mt-2 line-clamp-3 min-h-[4rem] break-words">{p.name}</div>
                     <div className="text-sm text-slate-400 mt-1 min-h-5">{p.strength}</div>

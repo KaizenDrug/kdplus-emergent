@@ -27,7 +27,7 @@ const empty = {
 const PRODUCT_COLUMNS = Object.fromEntries([
   ["name", "Product"], ["sku", "SKU"], ["barcode", "Barcode"],
   ["category", "Category"], ["price", "Price", true], ["cost", "Cost", true],
-  ["margin", "Margin", true], ["stock", "In Stock", true],
+  ["margin", "Margin", true], ["stock", "On Hand", true],
   ["consumption", "Average Consumption", true],
   ["stock_value", "Inventory Value", true], ["generic_name", "Generic Name"],
   ["brand", "Brand"], ["strength", "Strength"], ["dosage_form", "Dosage Form"],
@@ -122,7 +122,7 @@ export default function Products() {
 
   const load = () => api.get("/products?limit=10000").then((r) => { productsRef.current = r.data; setProducts(r.data); });
   const loadCats = () => api.get("/categories").then((r) => setCategories(r.data));
-  const loadLevels = () => api.get(`/inventory/levels?store_id=${store}`).then((r) => setLevels(r.data));
+  const loadLevels = () => api.get("/inventory/levels", { params: { store_id: store, include_reserved: true } }).then((r) => setLevels(r.data));
   useEffect(() => {
     load();
     loadCats();
@@ -335,6 +335,8 @@ export default function Products() {
                     if (key === "stock") return (<td key={key} className="px-4 py-2.5 text-right">
                     <InlineNumber value={levelByProduct[p.id]?.quantity || 0} wholeNumber disabled={!canEditStock || p.product_type === "PROMO" || p.track_inventory === false}
                       testId={`inline-stock-${p.id}`} onSave={(value) => updateStockOnHand(p, value)} />
+                    {levelByProduct[p.id]?.available_quantity != null && levelByProduct[p.id]?.available_quantity !== levelByProduct[p.id]?.quantity &&
+                      <div className="text-[11px] font-semibold text-slate-600">{levelByProduct[p.id].available_quantity} available</div>}
                     {levelByProduct[p.id]?.status === "LOW" && <div className="text-[11px] font-semibold text-amber-600">Low stock</div>}
                     {levelByProduct[p.id]?.status === "OUT" && <div className="text-[11px] font-semibold text-red-600">Out of stock</div>}
                     {p.product_type === "PROMO" && <div className="text-[10px] text-fuchsia-600">From components</div>}
