@@ -8,6 +8,7 @@ import csv
 import io
 
 from core import db, ORG_ID, uid, now_iso, m, D, get_current_principal, require_perm, audit
+from routes_reports import calculate_product_consumption
 
 router = APIRouter(prefix="/api", tags=["catalog"])
 
@@ -45,7 +46,7 @@ async def delete_category(cid: str, principal=Depends(require_perm("*"))):
     in_use = await db.products.count_documents({"org_id": ORG_ID, "category_id": cid})
     if in_use:
         raise HTTPException(status_code=400,
-                            detail=f"Cannot delete — {in_use} product(s) use this category. Reassign them first.")
+                            detail=f"Cannot delete - {in_use} product(s) use this category. Reassign them first.")
     await db.categories.delete_one({"id": cid, "org_id": ORG_ID})
     await audit(principal, "category.deleted", "category", cid, before={"name": cat.get("name")})
     return {"ok": True}
@@ -529,6 +530,12 @@ EXPORT_EXCLUDED_FIELDS = {
     "drug_classification", "therapeutic_category", "refrigerated", "controlled", "fda_reg_no",
 }
 EXPORT_FIELDS = tuple(field for field in IMPORT_FIELDS if field not in EXPORT_EXCLUDED_FIELDS)
+CONSUMPTION_EXPORT_FIELDS = {
+    "average_consumption_daily": "daily",
+    "average_consumption_weekly": "weekly",
+    "average_consumption_30_days": "monthly",
+}
+SELECTABLE_EXPORT_FIELDS = (*IMPORT_FIELDS, *CONSUMPTION_EXPORT_FIELDS)
 
 
 def _csv_text(rows, fields=IMPORT_FIELDS):
@@ -546,7 +553,7 @@ IMPORT_TEMPLATE = _csv_text([{
     "preferred_supplier": "Zuellig Pharma Corp.", "sku": "SKU12345", "barcode": "4801234567890",
     "uom": "piece", "purchase_uom": "box", "conversion_factor": 100, "strength": "500mg",
     "dosage_form": "Tablet", "pack_size": "100 tablets", "rx_classification": "OTC",
-    "therapeutic_category": "Pain & Fever", "storage": "Store below 30°C", "refrigerated": "false",
+    "therapeutic_category": "Pain & Fever", "storage": "Store below 30�C", "refrigerated": "false",
     "controlled": "false", "acquisition_cost": "2.10", "average_cost": "2.10",
     "latest_cost": "2.10", "price": "4.50", "wholesale_price": "0",
     "discount_eligible": "true", "stock": 100, "reorder_level": 20, "reorder_qty": 100,
@@ -718,8 +725,22 @@ async def import_template(principal=Depends(get_current_principal)):
     return {"template": IMPORT_TEMPLATE}
 
 
+@router.get("/products/export/columns")
+async def product_export_columns(principal=Depends(require_perm("*"))):
+    return {"columns": SELECTABLE_EXPORT_FIELDS, "defaults": EXPORT_FIELDS}
+
+
 @router.get("/products/export/csv")
-async def export_products(principal=Depends(require_perm("*"))):
+async def export_products(principal=Depends(require_perm("*")), columns: Optional[str] = None,
+                          store_id: Optional[str] = None):
+    fields = EXPORT_FIELDS if columns is None else tuple(dict.fromkeys(columns.split(",")))
+    if any(field not in SELECTABLE_EXPORT_FIELDS for field in fields):
+        raise HTTPException(status_code=400, detail="Choose valid product export columns.")
+    consumption_fields = CONSUMPTION_EXPORT_FIELDS.keys() & set(fields)
+    consumption_by_product = {}
+    if consumption_fields:
+        report = await calculate_product_consumption(store_id)
+        consumption_by_product = {row["product_id"]: row for row in report["rows"]}
     products = await db.products.find({"org_id": ORG_ID}, {"_id": 0}).sort("name", 1).to_list(10000)
     categories = await db.categories.find({"org_id": ORG_ID}, {"_id": 0}).to_list(500)
     suppliers = await db.suppliers.find({"org_id": ORG_ID}, {"_id": 0}).to_list(500)
@@ -760,8 +781,13 @@ async def export_products(principal=Depends(require_perm("*"))):
             "vat_inclusive": str(p.get("vat_inclusive", True)).lower(), "shelf_code": p.get("shelf_code", ""),
             "active": str(p.get("active", True)).lower(), "batch": "", "expiry": "",
         })
-    export_rows = [{field: row[field] for field in EXPORT_FIELDS} for row in rows]
-    return {"filename": "kdplus-products.csv", "csv": _csv_text(export_rows, EXPORT_FIELDS), "count": len(rows)}
+    export_rows = []
+    for product, row in zip(products, rows):
+        consumption = consumption_by_product.get(product.get("id"), {})
+        for field in consumption_fields:
+            row[field] = consumption.get(CONSUMPTION_EXPORT_FIELDS[field], 0)
+        export_rows.append({field: row[field] for field in fields})
+    return {"filename": "kdplus-products.csv", "csv": _csv_text(export_rows, fields), "count": len(rows)}
 
 @router.post("/products/import/validate")
 async def import_validate(body: ImportIn, principal=Depends(require_perm("*"))):
