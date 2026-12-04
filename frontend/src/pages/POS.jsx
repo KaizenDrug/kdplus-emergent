@@ -240,6 +240,8 @@ export default function POS() {
     return reserved;
   }, [parkedTickets, activeParkedTicketId, productsById]);
 
+  const currentCartStock = useMemo(() => getInventoryRequirements(cart, productsById), [cart, productsById]);
+
   const warnIfStockExceeded = (nextCart, previousCart = cart) => {
     if (!levelsLoaded) return;
     const before = getInventoryRequirements(previousCart, productsById);
@@ -420,8 +422,8 @@ export default function POS() {
                   : [];
                 const available = components.length
                   ? Math.min(onHand, ...components.map(([id, required]) =>
-                    Math.floor((Number(levels[id] || 0) - Number(reservedStock[id] || 0)) / required + 1e-9)))
-                  : onHand - Number(reservedStock[p.id] || 0);
+                    Math.floor((Number(levels[id] || 0) - Number(reservedStock[id] || 0) - Number(currentCartStock[id] || 0)) / required + 1e-9)))
+                  : onHand - Number(reservedStock[p.id] || 0) - Number(currentCartStock[p.id] || 0);
                 const stk = Math.max(0, Number(available.toFixed(2)));
                 const margin = productMargin(p, productsById);
                 return (
