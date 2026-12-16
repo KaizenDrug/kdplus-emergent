@@ -69,7 +69,7 @@ async def get_level(store_id: str, product_id: str) -> float:
 
 
 async def record_movement(store_id, product_id, mtype, qty_change, unit_cost=0,
-                          lot_id=None, reference=None, ref_id=None, principal=None, note=""):
+                          lot_id=None, reference=None, ref_id=None, principal=None, note="", receipt_metadata=None):
     """Update inventory level and append an immutable ledger entry. Returns new qty."""
     before = await get_level(store_id, product_id)
     after = m(D(before) + D(qty_change))
@@ -83,6 +83,7 @@ async def record_movement(store_id, product_id, mtype, qty_change, unit_cost=0,
         "qty_after": after, "unit_cost": m(unit_cost), "reference": reference, "ref_id": ref_id,
         "user_id": (principal or {}).get("id"), "user_name": (principal or {}).get("name"),
         "note": note, "created_at": now_iso(),
+        **({key: receipt_metadata[key] for key in ("receipt_number", "supplier_id", "invoice_reference", "lot_number", "expiry_date") if key in receipt_metadata} if receipt_metadata and mtype == "PURCHASE_RECEIPT" else {}),
     })
     return after
 
