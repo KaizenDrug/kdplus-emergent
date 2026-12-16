@@ -172,6 +172,7 @@ def plan(db, source, receipt_id, expected_revision):
     if movement.get("lot_id"):
         lot = one(db, "inventory_lots", {"id": movement["lot_id"], "store_id": store, "product_id": old_pid})
         require(tracked and lot_total(db, store, old_pid) == on_hand, "Lot totals disagree with stock level")
+        require(lot.get("status") in ("ACTIVE", "DEPLETED"), "Lot has a restricted status; manual review required")
         require(d(lot["unit_cost"]) == old_cost, "Lot cost was edited independently")
         require(not any(x.get("lot_id") is None for x in later), "Unallocated sales/refunds make receipt usage ambiguous")
         remaining = d(lot["quantity"])
@@ -189,6 +190,13 @@ def plan(db, source, receipt_id, expected_revision):
     require(0 <= remaining <= old_qty, "Receipt remaining quantity is invalid")
     used = old_qty - remaining
     require(new_qty >= used, "Corrected quantity is less than units already consumed")
+    # Legacy manual receipts may lack original metadata. An omitted value must
+    # not erase known current lot metadata during an unrelated correction.
+    lot_fields = {key: after.get(key) for key in ("lot_number", "expiry_date", "supplier_id")}
+    if lot:
+        for key in lot_fields:
+            if key not in row and not lot_fields[key]:
+                lot_fields[key] = lot.get(key)
     changed_product = new_pid != old_pid
     require(not changed_product or (not later and used == 0 and new_qty > 0),
             "Wrong-product correction requires an untouched receipt and positive replacement quantity")
@@ -230,8 +238,8 @@ def plan(db, source, receipt_id, expected_revision):
         if new_lot_id:
             insert(steps, "inventory_lots", {"id": new_lot_id, "org_id": ORG, "store_id": store,
                    "product_id": new_pid, "quantity": money(new_qty), "unit_cost": money(new_cost),
-                   "lot_number": after.get("lot_number") or common["reference"] or run_id,
-                   "expiry_date": after.get("expiry_date"), "supplier_id": after.get("supplier_id"),
+                   "lot_number": lot_fields["lot_number"] or common["reference"] or run_id,
+                   "expiry_date": lot_fields["expiry_date"], "supplier_id": lot_fields["supplier_id"],
                    "status": "ACTIVE", "received_date": stamp, "created_at": stamp, "updated_at": stamp})
         if new_level:
             patch(steps, "inventory_levels", new_level, {"quantity": money(new_on_hand+new_qty), "updated_at": stamp})
@@ -257,8 +265,8 @@ def plan(db, source, receipt_id, expected_revision):
         if lot:
             qty = money(remaining+delta)
             patch(steps, "inventory_lots", lot, {"quantity": qty, "status": "ACTIVE" if qty > 0 else "DEPLETED",
-                  "unit_cost": money(new_cost), "lot_number": after.get("lot_number") or lot.get("lot_number"),
-                  "expiry_date": after.get("expiry_date"), "supplier_id": after.get("supplier_id"), "updated_at": stamp})
+                  "unit_cost": money(new_cost), "lot_number": lot_fields["lot_number"] or lot.get("lot_number"),
+                  "expiry_date": lot_fields["expiry_date"], "supplier_id": lot_fields["supplier_id"], "updated_at": stamp})
         ledger(old_pid, on_hand, delta, new_cost if delta > 0 else old_cost, movement.get("lot_id"))
 
     if source == "po" and delta:
@@ -271,6 +279,11 @@ def plan(db, source, receipt_id, expected_revision):
         item = matching[0]
         ordered = d(item["qty_ordered"])
         cancelled = d(item.get("qty_cancelled", 0))
+        posted = list(db.po_receipts.find({"org_id": ORG, "po_id": row["po_id"], "po_line_id": row["po_line_id"],
+                                            "substitution_status": {"$ne": "REJECTED"}}))
+        posted_total = sum((d(r["receipt_corrections"][-1]["after"]["quantity"]) if r.get("receipt_reconciliation")
+                            else d(r.get("qty_received", 0)) for r in posted), Decimal(0))
+        require(posted_total == d(item["qty_received"]), "PO received quantity disagrees with receipt history")
         received = d(item["qty_received"]) + delta
         require(received >= 0 and (cancelled == 0 or received + cancelled <= ordered),
                 "Correction conflicts with cancelled PO quantities")
@@ -291,6 +304,7 @@ def plan(db, source, receipt_id, expected_revision):
               "net_consumed_quantity": money(used), "sales_cost_review_needed": review,
               "historical_cost_difference_estimate": money(used*(new_cost-old_cost)) if review else 0,
               "related_transaction_references": sorted({x["reference"] for x in later if x.get("reference")}),
+              "applied_lot_metadata": lot_fields,
               "po_supplier_review_needed": source == "po" and after.get("supplier_id") != row.get("supplier_id")}
     corrected_history = deepcopy(history)
     corrected_history[-1]["pending_reconciliation"] = False
@@ -330,9 +344,14 @@ def resume(db, run_id):
     for index, step in enumerate(run["steps"]):
         # Completed steps are skipped because later steps may update related records.
         if index < run.get("next_step", 0):
+            require(db[step["collection"]].find_one({"_id": step["after"]["_id"]}) == step["after"],
+                    "Previously applied record changed; keep POS offline")
             continue
         apply_step(db, step)
         journal.update_one({"_id": run_id, "active": True}, {"$set": {"next_step": index+1}})
+    for step in run["steps"]:
+        require(db[step["collection"]].find_one({"_id": step["after"]["_id"]}) == step["after"],
+                "Final verification failed; keep POS offline")
     journal.update_one({"_id": run_id, "active": True},
                        {"$set": {"active": False, "state": "COMPLETED", "completed_at": now()}})
     return run["result"]
