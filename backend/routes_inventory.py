@@ -258,7 +258,8 @@ async def receive_stock(body: ReceiveIn, principal=Depends(require_perm("invento
                               receipt_metadata={"receipt_number": number, "supplier_id": ln.supplier_id or body.supplier_id,
                                                 "invoice_reference": body.invoice_reference.strip(),
                                                 "lot_number": (ln.lot_number or number) if lot_id else (ln.lot_number or ""),
-                                                "expiry_date": ln.expiry_date})
+                                                "expiry_date": ln.expiry_date, "receipt_cost_before": m(old_cost),
+                                                "receipt_latest_before": p.get("latest_cost"), "receipt_cost_after": avg})
     await audit(principal, "goods.received", "receipt", number, after={"lines": len(body.lines)}, store_id=body.store_id)
     if body.draft_id:
         await db.receive_drafts.delete_one({"org_id": ORG_ID, "id": body.draft_id, "store_id": body.store_id})
