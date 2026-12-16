@@ -70,7 +70,7 @@ def receipt(db, source, receipt_id):
     row = one(db, coll, {"id": receipt_id})
     if source == "manual":
         require(row.get("type") == "PURCHASE_RECEIPT" and
-                (row.get("ref_id") is None or row.get("receipt_number")) and
+                row.get("ref_id") is None and
                 not row.get("po_receipt_line_id"), "Not a manual purchase receipt")
         movement = row
     else:
