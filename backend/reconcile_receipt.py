@@ -68,12 +68,15 @@ def main():
                         "Provide --source, --receipt-id and positive --revision from the history screen")
                 require(not db[JOURNAL].find_one({"active": True}), "Resume the unfinished journal before starting another")
                 if args.action == "preview":
+                    visible = {"quantity", "average_cost", "latest_cost", "unit_cost", "lot_number", "expiry_date",
+                               "supplier_id", "status", "items", "qty_before", "qty_after", "qty_change", "product_id"}
                     prepared = plan(db, args.source, args.receipt_id, args.revision)
                     result = {**prepared["result"], "preview_only": True, "writes_planned": len(prepared["steps"]),
                               "changes": [{"collection": step["collection"],
                                            "id": step["after"].get("id"),
-                                           "fields": sorted(k for k, v in step["after"].items()
-                                                            if (step["before"] or {}).get(k) != v)}
+                                           "values": {k: {"before": (step["before"] or {}).get(k), "after": v}
+                                                      for k, v in step["after"].items() if k in visible
+                                                      and (step["before"] or {}).get(k) != v}}
                                           for step in prepared["steps"]]}
                 else:
                     result = begin(db, args.source, args.receipt_id, args.revision)
