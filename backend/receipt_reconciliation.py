@@ -301,6 +301,8 @@ def plan(db, source, receipt_id, expected_revision):
     result = {"id": run_id, "completed_at": stamp, "source": source, "receipt_id": receipt_id,
               "revision": expected_revision, "quantity_delta": money(delta),
               "original_product_id": old_pid, "corrected_product_id": new_pid,
+              "corrected_product_name": (new_product if changed_product else product).get("name"),
+              "corrected_lot_id": new_lot_id if changed_product else movement.get("lot_id"),
               "net_consumed_quantity": money(used), "sales_cost_review_needed": review,
               "historical_cost_difference_estimate": money(used*(new_cost-old_cost)) if review else 0,
               "related_transaction_references": sorted({x["reference"] for x in later if x.get("reference")}),
