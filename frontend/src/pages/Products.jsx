@@ -14,6 +14,7 @@ import { sortTableRows } from "@/lib/utils";
 import SortableHeader from "@/components/SortableHeader";
 import { useAuth } from "@/context/AuthContext";
 import { ACTIVE_STORES } from "@/lib/stores";
+import { productMargin } from "@/lib/productMargin";
 
 const empty = {
   name: "", generic_name: "", brand: "", category_id: "", supplier_id: "", sku: "", barcode: "",
@@ -76,6 +77,10 @@ export default function Products() {
   const [searchParams] = useSearchParams();
   const urlQuery = searchParams.get("q") || "";
   const [products, setProducts] = useState([]);
+  const marginByProduct = useMemo(() => {
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return new Map(products.map((p) => [p.id, productMargin(p, byId)]));
+  }, [products]);
   const productsRef = useRef(products);
   const productUpdates = useRef({});
   useEffect(() => { productsRef.current = products; }, [products]);
@@ -246,13 +251,13 @@ export default function Products() {
     class: (p) => p.rx_classification,
     cost: (p) => Number(p.average_cost || 0),
     price: (p) => Number(p.price || 0),
-    margin: (p) => Number(p.margin_pct || 0),
+    margin: (p) => marginByProduct.get(p.id) ?? null,
     stock: (p) => Number(levelByProduct[p.id]?.quantity || 0),
     stock_value: (p) => Number(levelByProduct[p.id]?.stock_value || 0),
     consumption: (p) => consumptionState === "ready" ? Number(consumption?.byProduct[p.id]?.[consumptionBasis] || 0) : null,
     supplier: (p) => suppliers.find((s) => s.id === p.supplier_id)?.company || "",
     latest_cost: (p) => Number(p.latest_cost || 0),
-  }), [filtered, sort, categories, suppliers, levelByProduct, consumption, consumptionState, consumptionBasis]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [filtered, sort, categories, suppliers, levelByProduct, consumption, consumptionState, consumptionBasis, marginByProduct]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = Math.max(1, Math.ceil(sortedProducts.length / pageSize));
   const pageProducts = sortedProducts.slice((page - 1) * pageSize, page * pageSize);
@@ -331,7 +336,7 @@ export default function Products() {
                   </td>);
                     if (key === "price") return (<td key={key} className="px-4 py-2.5 text-right"><InlineNumber value={p.price} currency disabled={!canEditProducts} testId={`inline-price-${p.id}`} onSave={(value) => updateProductValue(p, "price", value)} /></td>);
                     if (key === "cost") return (<td key={key} className="px-4 py-2.5 text-right"><InlineNumber value={p.average_cost} currency disabled={!canEditProducts || p.product_type === "PROMO"} testId={`inline-cost-${p.id}`} onSave={(value) => updateProductValue(p, "cost", value)} /></td>);
-                    if (key === "margin") return (<td key={key} className="px-4 py-2.5 text-right text-slate-500">{p.margin_pct}%</td>);
+                    if (key === "margin") return (<td key={key} className="px-4 py-2.5 text-right text-slate-500">{marginByProduct.get(p.id) == null ? "—" : `${marginByProduct.get(p.id).toFixed(2)}%`}</td>);
                     if (key === "stock") return (<td key={key} className="px-4 py-2.5 text-right">
                     <InlineNumber value={levelByProduct[p.id]?.quantity || 0} wholeNumber disabled={!canEditStock || p.product_type === "PROMO" || p.track_inventory === false}
                       testId={`inline-stock-${p.id}`} onSave={(value) => updateStockOnHand(p, value)} />

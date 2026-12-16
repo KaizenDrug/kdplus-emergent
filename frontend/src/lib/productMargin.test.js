@@ -21,3 +21,11 @@ test("supports negative margins and explicitly recorded zero costs", () => {
   expect(productMargin({ price: 10, average_cost: 12 }, new Map())).toBeCloseTo(-20);
   expect(productMargin({ price: 10, average_cost: 0, acquisition_cost: 0 }, new Map())).toBe(100);
 });
+
+
+test("Omega Pain Killer ignores a stale 100 percent margin after receipt cost changes", () => {
+  const item = { price: 36, average_cost: 31.93, acquisition_cost: 0, margin_pct: 100 };
+  expect(productMargin(item, new Map()).toFixed(2)).toBe("11.31");
+  expect(productMargin({ ...item, price: 40 }, new Map()).toFixed(2)).toBe("20.18");
+  expect(productMargin({ ...item, average_cost: 30 }, new Map()).toFixed(2)).toBe("16.67");
+});
