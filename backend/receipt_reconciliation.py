@@ -139,6 +139,8 @@ def plan(db, source, receipt_id, expected_revision):
             "Previously reconciled or cost-corrected receipt requires manual review")
     after = correction["after"]
     require(set(FIELDS) <= set(after), "Incomplete correction")
+    if after.get("supplier_id"):
+        one(db, "suppliers", {"id": after["supplier_id"]})
     old_pid, new_pid = row["product_id"], after["product_id"]
     store = row["store_id"]
     require(not db.parked_tickets.find_one({"org_id": ORG, "store_id": store}),
@@ -350,7 +352,8 @@ def resume(db, run_id):
                     "Previously applied record changed; keep POS offline")
             continue
         apply_step(db, step)
-        journal.update_one({"_id": run_id, "active": True}, {"$set": {"next_step": index+1}})
+        checkpoint = journal.update_one({"_id": run_id, "active": True}, {"$set": {"next_step": index+1}})
+        require(checkpoint.matched_count == 1, "Journal checkpoint failed; keep POS offline")
     for step in run["steps"]:
         require(db[step["collection"]].find_one({"_id": step["after"]["_id"]}) == step["after"],
                 "Final verification failed; keep POS offline")
