@@ -10,7 +10,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
-from core import ORG_ID, MANILA, db, get_current_principal, now_iso, uid
+from core import ORG_ID, MANILA, db, get_current_principal, now_iso, uid, D, m
 
 router = APIRouter(prefix="/inventory/receiving-history")
 FIELDS = ("product_id", "supplier_id", "invoice_reference", "quantity", "unit_cost",
@@ -73,7 +73,7 @@ def source_pipeline(source, store_id, bounds):
         {"$project": {
             "_id": 0, "id": 1, "org_id": 1, "store_id": 1, "product_id": 1,
             "supplier_id": 1, "lot_id": 1, "lot_number": 1, "expiry_date": 1,
-            "invoice_reference": 1, "receipt_corrections": 1,
+            "invoice_reference": 1, "receipt_corrections": 1, "receipt_reconciliation": 1,
             "cost_corrections": 1,
             "source": {"$literal": source},
             "received_at": "$" + date_field,
@@ -161,6 +161,8 @@ class ReceiptCorrection(BaseModel):
 
 
 def make_correction(source, row, body, principal):
+    if row.get("receipt_reconciliation"):
+        raise HTTPException(409, "Receipt already reconciled; further inventory changes require manual review.")
     if row.get("cost_corrections"):
         raise HTTPException(409, "Prior cost-only correction exists; reconcile that history before editing this receipt.")
     history = row.get("receipt_corrections", [])
@@ -203,3 +205,27 @@ async def correct_receipt(source: Literal["manual", "po"], receipt_id: str,
     if not result.modified_count:
         raise HTTPException(409, "Receipt changed. Reload history before correcting.")
     return correction
+
+
+def effective_po_receipt(row):
+    """Report applied corrections, retaining posted values for audit."""
+    if not row.get("receipt_reconciliation"):
+        return row
+    history = row.get("receipt_corrections", [])
+    if not history or history[-1].get("pending_reconciliation"):
+        return row
+    after = history[-1]["after"]
+    keys = ("product_id", "product_name", "supplier_id", "qty_received", "actual_unit_cost",
+            "invoice_reference", "lot_number", "expiry_date", "variance_amount", "variance_percent")
+    original = {key: row.get(key) for key in keys}
+    ordered = D(row.get("ordered_unit_cost", 0))
+    actual = D(after["unit_cost"])
+    return {**row, "original_receipt": original, "product_id": after["product_id"],
+            "product_name": row.get("receipt_reconciliation", {}).get("corrected_product_name") or row.get("product_name"),
+            "supplier_id": after["supplier_id"], "qty_received": after["quantity"],
+            "actual_unit_cost": after["unit_cost"], "invoice_reference": after["invoice_reference"],
+            "lot_number": after["lot_number"], "expiry_date": after["expiry_date"],
+            "variance_amount": m(actual - ordered),
+            "variance_percent": m((actual-ordered)*100/ordered) if ordered else 0,
+            "qty_over_received": m(max(D(0), D(after["quantity"])-D(row.get("qty_outstanding_before", 0)))),
+            "reconciled": True}
