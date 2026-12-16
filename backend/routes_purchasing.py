@@ -48,6 +48,7 @@ class POReceiveLine(BaseModel):
 
 class POReceiveIn(BaseModel):
     lines: List[POReceiveLine]
+    invoice_reference: str = ""
     note: Optional[str] = ""
 
 
@@ -343,6 +344,7 @@ async def receive_po(pid: str, body: POReceiveIn, principal=Depends(require_perm
             "product_name": (p or {}).get("name", poi["name"]), "ordered_product_id": ln.product_id,
             "ordered_product_name": poi["name"], "substitution_status": "ACCEPTED" if is_substitute else None,
             "supplier_id": po["supplier_id"], "store_id": store_id,
+            "invoice_reference": body.invoice_reference.strip()[:120],
             "qty_received": m(qty), "qty_outstanding_before": m(pl["outstanding"]),
             "qty_over_received": m(pl["over_received"]),
             "ordered_unit_cost": m(pl["ordered"]), "actual_unit_cost": m(actual),
