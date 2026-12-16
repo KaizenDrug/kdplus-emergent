@@ -57,7 +57,7 @@ def date_bounds(start, end):
     result = {}
     if start:
         result["$gte"] = datetime.combine(start, time.min, MANILA).astimezone(timezone.utc).isoformat()
-    if end:
+    if end and end != date.max:
         result["$lt"] = datetime.combine(end + timedelta(days=1), time.min, MANILA).astimezone(timezone.utc).isoformat()
     return result
 
@@ -100,13 +100,13 @@ async def receiving_history(store_id: str, q: str = Query("", max_length=120),
         pipeline.append({"$unionWith": {"coll": "po_receipts", "pipeline": source_pipeline("po", store_id, bounds)}})
     pipeline += [
         {"$set": {"latest": {"$arrayElemAt": [{"$ifNull": ["$receipt_corrections", []]}, -1]}}},
-        {"$lookup": {"from": "products", "localField": "product_id", "foreignField": "id", "as": "product"}},
-        {"$lookup": {"from": "products", "localField": "latest.after.product_id", "foreignField": "id", "as": "corrected_product"}},
-        {"$lookup": {"from": "inventory_lots", "localField": "lot_id", "foreignField": "id", "as": "lot"}},
+        {"$lookup": {"from": "products", "localField": "product_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"name": 1, "sku": 1, "barcode": 1, "_id": 0}}], "as": "product"}},
+        {"$lookup": {"from": "products", "localField": "latest.after.product_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"name": 1, "_id": 0}}], "as": "corrected_product"}},
+        {"$lookup": {"from": "inventory_lots", "localField": "lot_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"lot_number": 1, "expiry_date": 1, "quantity": 1, "supplier_id": 1, "_id": 0}}], "as": "lot"}},
         {"$set": {"lot": {"$arrayElemAt": ["$lot", 0]}}},
-        {"$lookup": {"from": "suppliers", "localField": "supplier_id", "foreignField": "id", "as": "supplier"}},
-        {"$lookup": {"from": "suppliers", "localField": "lot.supplier_id", "foreignField": "id", "as": "lot_supplier"}},
-        {"$lookup": {"from": "suppliers", "localField": "latest.after.supplier_id", "foreignField": "id", "as": "corrected_supplier"}},
+        {"$lookup": {"from": "suppliers", "localField": "supplier_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"company": 1, "_id": 0}}], "as": "supplier"}},
+        {"$lookup": {"from": "suppliers", "localField": "lot.supplier_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"company": 1, "_id": 0}}], "as": "lot_supplier"}},
+        {"$lookup": {"from": "suppliers", "localField": "latest.after.supplier_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"company": 1, "_id": 0}}], "as": "corrected_supplier"}},
     ]
     if q.strip():
         regex = {"$regex": re.escape(q.strip()), "$options": "i"}
@@ -161,6 +161,8 @@ class ReceiptCorrection(BaseModel):
 
 
 def make_correction(source, row, body, principal):
+    if row.get("cost_corrections"):
+        raise HTTPException(409, "Prior cost-only correction exists; reconcile that history before editing this receipt.")
     history = row.get("receipt_corrections", [])
     if len(history) != body.expected_revision:
         raise HTTPException(409, "Receipt changed. Reload history before correcting.")
