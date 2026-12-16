@@ -1,3 +1,4 @@
+from receiving_history import effective_po_receipt
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional, List
@@ -122,7 +123,8 @@ async def get_po(pid: str, principal=Depends(get_current_principal)):
 
 @router.get("/purchase-orders/{pid}/receipts")
 async def po_receipts(pid: str, principal=Depends(get_current_principal)):
-    return await db.po_receipts.find({"org_id": ORG_ID, "po_id": pid}, {"_id": 0}).sort("received_at", 1).to_list(1000)
+    rows = await db.po_receipts.find({"org_id": ORG_ID, "po_id": pid}, {"_id": 0}).sort("received_at", 1).to_list(1000)
+    return [effective_po_receipt(row) for row in rows]
 
 
 # ---------------- Create ----------------
