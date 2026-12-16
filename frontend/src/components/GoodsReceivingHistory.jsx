@@ -62,12 +62,12 @@ export default function GoodsReceivingHistory({ store, products, suppliers }) {
           <td className="p-3"><div className="font-semibold">{productName(original.product_id)}</div><div>{supplierName(original.supplier_id)}</div>{!original.supplier_id && row.current_lot?.supplier_id && <div className="text-xs text-slate-500">Current lot supplier: {supplierName(row.current_lot.supplier_id)}</div>}</td>
           <td className="p-3">{original.quantity} × {original.unit_cost == null ? "—" : peso(original.unit_cost)}<div className="text-xs">Invoice: {original.invoice_reference || "Not recorded"}</div></td>
           <td className="p-3">{row.revision ? <><div>{productName(effective.product_id)}</div><div>{effective.quantity} × {peso(effective.unit_cost)}</div><div>{supplierName(effective.supplier_id)}</div><div>Invoice: {effective.invoice_reference || "—"}</div><div>Batch: {effective.lot_number || "—"} · Expiry: {effective.expiry_date || "—"}</div></> : "—"}
-            {!!row.cost_corrections?.length && <div className="text-xs text-amber-800">Prior cost-only correction exists; review before editing.</div>}
+            {!!row.cost_corrections?.length && <div className="text-xs text-amber-800">Prior cost-only correction exists; editing is blocked until reconciled.</div>}
           </td>
           <td className="p-3">{original.lot_number || "Not recorded"}<div>{original.expiry_date || "—"}</div>{row.current_lot && <div className="mt-1 text-xs text-slate-500">Current lot: {row.current_lot.lot_number || "—"} · {row.current_lot.expiry_date || "—"} · {row.current_lot.quantity} remaining</div>}</td>
           <td className="p-3 space-y-2">
             <div className={row.pending_reconciliation ? "font-semibold text-amber-800" : "text-slate-600"}>{row.pending_reconciliation ? "Pending reconciliation — stock unchanged" : row.revision ? "Receipt metadata corrected" : "Posted"}</div>
-            <Button size="sm" variant="outline" onClick={() => setEditing(row)}>Edit / Correct Receipt</Button>
+            <Button size="sm" variant="outline" disabled={!!row.cost_corrections?.length} onClick={() => setEditing(row)}>Edit / Correct Receipt</Button>
             {!!row.revision && <details className="text-xs"><summary className="cursor-pointer">Correction history ({row.revision})</summary>{row.receipt_corrections.map((entry) => <div key={entry.id} className="mt-2 border-t pt-2"><b>{fmtDate(entry.created_at)} · {entry.user_name}</b><div>{entry.reason}</div>{entry.changed_fields.map((key) => <div key={key}>{labels[key]}: {showValue(key, entry.before[key])} → {showValue(key, entry.after[key])}</div>)}{entry.void_requested && <div>Void requested — not reversed</div>}</div>)}</details>}
           </td>
         </tr>;
