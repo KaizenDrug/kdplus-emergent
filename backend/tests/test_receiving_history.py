@@ -104,10 +104,49 @@ async def test_po_receipt_correction_and_rejected_substitute(monkeypatch):
           "qty_received": 10, "actual_unit_cost": 12, "supplier_id": "s1"}
     await db.po_receipts.insert_many([po, {**po, "id": "r2", "substitution_status": "REJECTED"}])
     await db.suppliers.insert_one({"id": "s1", "org_id": core.ORG_ID})
-    body = history.ReceiptCorrection(**history.original_fields("po", po) | {
-        "invoice_reference": "INV-PO", "reason": "Invoice number omitted", "expected_revision": 0})
+    body = history.ReceiptCorrection(**(history.original_fields("po", po) | {
+        "invoice_reference": "INV-PO", "reason": "Invoice number omitted", "expected_revision": 0}))
     result = await history.correct_receipt("po", "r1", body, OWNER)
     assert not result["pending_reconciliation"]
     with pytest.raises(HTTPException) as exc:
         await history.correct_receipt("po", "r2", body, OWNER)
     assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_real_mongo_history_filters(monkeypatch):
+    # Explicit test-only URL; use a unique database, never the live POS database.
+    url = os.getenv("KDPLUS_TEST_MONGO_URL")
+    if not url:
+        pytest.skip("Set KDPLUS_TEST_MONGO_URL to an isolated MongoDB 7 instance")
+    from motor.motor_asyncio import AsyncIOMotorClient
+    from uuid import uuid4
+    client = AsyncIOMotorClient(url, serverSelectionTimeoutMS=5000)
+    db = client["kdplus_receipt_history_test_" + uuid4().hex]
+    monkeypatch.setattr(history, "db", db)
+    try:
+        await db.inventory_movements.insert_many([
+            {**MANUAL, "created_at": "2026-12-17T00:00:00+00:00"},
+            {**MANUAL, "id": "other", "store_id": "other_store", "created_at": "2026-12-17T00:00:00+00:00"},
+            {**MANUAL, "id": "sale", "type": "SALE", "created_at": "2026-12-17T00:00:00+00:00"},
+        ])
+        await db.po_receipts.insert_one({"id": "po1", "org_id": core.ORG_ID,
+            "store_id": "store_main", "product_id": "p1", "qty_received": 3,
+            "actual_unit_cost": 12, "receipt_no": "GRN-2", "po_number": "PO-1",
+            "supplier_id": "s1", "received_at": "2026-12-17T01:00:00+00:00"})
+        await db.products.insert_one({"id": "p1", "org_id": core.ORG_ID, "name": "Test medicine"})
+        await db.suppliers.insert_one({"id": "s1", "org_id": core.ORG_ID, "company": "Test supplier"})
+        result = await history.receiving_history("store_main", q="Test supplier",
+            start=date(2026, 12, 17), end=date(2026, 12, 17), source="all", page=1, principal=OWNER)
+        assert [r["id"] for r in result["rows"]] == ["po1", "m1"]
+        assert result["rows"][1]["original"]["quantity"] == 100
+        assert not result["has_more"]
+        await history.correct_receipt("manual", "m1", correction(invoice_reference="INV-99"), OWNER)
+        result = await history.receiving_history("store_main", q="INV-99", start=None, end=None,
+            source="manual", page=1, principal=OWNER)
+        assert [r["id"] for r in result["rows"]] == ["m1"]
+        assert result["rows"][0]["effective"]["invoice_reference"] == "INV-99"
+        assert result["rows"][0]["original"]["invoice_reference"] == ""
+    finally:
+        await client.drop_database(db.name)
+        client.close()
