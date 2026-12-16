@@ -41,7 +41,7 @@ export default function GoodsReceivingHistory({ store, products, suppliers }) {
   return <Card className="p-4 space-y-4">
     <div>
       <h2 className="text-lg font-bold">Goods Receiving History</h2>
-      <p className="text-sm text-slate-600">Posted manual and purchase order receipts. Original entries are preserved. Corrections affecting stock, lots, cost, supplier or PO balances require reconciliation.</p>
+      <p className="text-sm text-slate-600">Posted manual and purchase order receipts. Original entries are preserved. Corrections affecting stock, lots, cost, supplier or PO balances are applied during offline maintenance.</p>
     </div>
     <form onSubmit={search} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
       <label className="text-xs font-semibold">Search<input className={inputClass} placeholder="Product, GRN, PO, invoice, supplier" {...field("q")} /></label>
@@ -66,9 +66,11 @@ export default function GoodsReceivingHistory({ store, products, suppliers }) {
           </td>
           <td className="p-3">{original.lot_number || "Not recorded"}<div>{original.expiry_date || "—"}</div>{row.current_lot && <div className="mt-1 text-xs text-slate-500">Current lot: {row.current_lot.lot_number || "—"} · {row.current_lot.expiry_date || "—"} · {row.current_lot.quantity} remaining</div>}</td>
           <td className="p-3 space-y-2">
-            <div className={row.pending_reconciliation ? "font-semibold text-amber-800" : "text-slate-600"}>{row.pending_reconciliation ? "Pending reconciliation — stock unchanged" : row.revision ? "Receipt metadata corrected" : "Posted"}</div>
-            <Button size="sm" variant="outline" disabled={!!row.cost_corrections?.length} onClick={() => setEditing(row)}>Edit / Correct Receipt</Button>
-            {!!row.revision && <details className="text-xs"><summary className="cursor-pointer">Correction history ({row.revision})</summary>{row.receipt_corrections.map((entry) => <div key={entry.id} className="mt-2 border-t pt-2"><b>{fmtDate(entry.created_at)} · {entry.user_name}</b><div>{entry.reason}</div>{entry.changed_fields.map((key) => <div key={key}>{labels[key]}: {showValue(key, entry.before[key])} → {showValue(key, entry.after[key])}</div>)}{entry.void_requested && <div>Void requested — not reversed</div>}</div>)}</details>}
+            <div className={row.pending_reconciliation ? "font-semibold text-amber-800" : "text-slate-600"}>{row.pending_reconciliation ? "Pending reconciliation — stock unchanged" : row.receipt_reconciliation ? "Reconciled" : row.revision ? "Receipt metadata corrected" : "Posted"}</div>
+            <Button size="sm" variant="outline" disabled={!!row.cost_corrections?.length || !!row.receipt_reconciliation} onClick={() => setEditing(row)}>Edit / Correct Receipt</Button>
+            {row.pending_reconciliation && <details className="text-xs"><summary className="cursor-pointer">Offline reconciliation details</summary><div>Source: {row.source}</div><div className="break-all">Receipt ID: {row.id}</div><div>Revision: {row.revision}</div><div>Close all shifts and saved tickets; run the maintenance preview and apply on the server.</div></details>}
+            {row.receipt_reconciliation && <div className="text-xs text-teal-800">Applied {fmtDate(row.receipt_reconciliation.completed_at)}. Quantity delta: {row.receipt_reconciliation.quantity_delta}. {row.receipt_reconciliation.sales_cost_review_needed && "Historical sales cost review required."} {row.receipt_reconciliation.po_supplier_review_needed && "PO supplier review required."} Further edits require manual review.</div>}
+            {!!row.revision && <details className="text-xs"><summary className="cursor-pointer">Correction history ({row.revision})</summary>{row.receipt_corrections.map((entry) => <div key={entry.id} className="mt-2 border-t pt-2"><b>{fmtDate(entry.created_at)} · {entry.user_name}</b><div>{entry.reason}</div>{entry.changed_fields.map((key) => <div key={key}>{labels[key]}: {showValue(key, entry.before[key])} → {showValue(key, entry.after[key])}</div>)}{entry.void_requested && <div>{entry.reconciliation ? "Void applied" : "Void requested — not reversed"}</div>}</div>)}</details>}
           </td>
         </tr>;
       })}</tbody>
@@ -116,7 +118,7 @@ function CorrectionDialog({ row, products, suppliers, onClose, onSaved }) {
           <label className="text-sm">Expiry date<input className={inputClass} type="date" {...field("expiry_date")} /></label>
         </div>
         <label className="block text-sm">Reason (required)<textarea className={inputClass} maxLength={500} required {...field("reason")} /></label>
-        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Original receipt and audit history are preserved. Quantity zero requests a void; it does not reverse stock. Inventory-affecting changes are recorded as pending reconciliation. This screen does not change on-hand stock, lot balances, product costs, historical sales or PO balances.</p>
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Original receipt and audit history are preserved. Quantity zero requests a void; it does not reverse stock. Inventory-affecting changes are recorded as pending reconciliation. The offline maintenance tool applies eligible stock, lot, product cost and PO changes after validation. Historical sales are never rewritten.</p>
         {review && <p className="text-sm font-semibold">Confirm the corrected receipt information and reason. A permanent correction entry will be recorded.</p>}
         {error && <p role="alert" className="text-red-700">{error}</p>}
         <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !form.product_id || !form.reason.trim()}>{busy ? "Saving…" : review ? "Confirm & Save Correction" : "Review Correction"}</Button></DialogFooter>
