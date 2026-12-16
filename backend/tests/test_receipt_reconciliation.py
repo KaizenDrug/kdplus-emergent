@@ -169,3 +169,25 @@ def test_real_mongo_interrupted_journal(monkeypatch):
     finally:
         client.drop_database(db.name)
         client.close()
+
+
+def test_local_maintenance_lock(tmp_path, monkeypatch):
+    import receipt_maintenance_lock as lock
+    monkeypatch.setattr(lock, "LOCK_PATH", tmp_path / "maintenance.lock")
+    first = lock.acquire_pos_lock()
+    try:
+        with pytest.raises(RuntimeError):
+            lock.acquire_pos_lock()
+    finally:
+        lock.release_pos_lock(first)
+    second = lock.acquire_pos_lock()
+    lock.release_pos_lock(second)
+
+
+def test_ambiguous_manual_po_reference_is_blocked():
+    db = mongomock.MongoClient().db
+    source, rid = fixture(db)
+    db.inventory_movements.update_one({"id": rid}, {"$set": {"ref_id": "po-ambiguous"}})
+    with pytest.raises(rr.Blocked):
+        rr.plan(db, source, rid, 1)
+    assert db.inventory_levels.find_one()["quantity"] == 85
