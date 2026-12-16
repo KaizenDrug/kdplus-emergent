@@ -332,16 +332,17 @@ async def receive_po(pid: str, body: POReceiveIn, principal=Depends(require_perm
         await db.products.update_one({"id": received_product_id},
                                      {"$set": {"average_cost": avg, "latest_cost": m(actual), "updated_at": now_iso()}})
 
+        receipt_line_id = uid()
         # 3) inventory movement at ACTUAL cost
         await record_movement(store_id, received_product_id, "PURCHASE_RECEIPT", float(qty),
                               unit_cost=float(actual), lot_id=lot_id, reference=po["number"],
                               ref_id=pid, principal=principal,
-                              receipt_metadata={"receipt_cost_before": m(old_cost),
+                              receipt_metadata={"po_receipt_line_id": receipt_line_id, "receipt_cost_before": m(old_cost),
                                                 "receipt_latest_before": (p or {}).get("latest_cost"), "receipt_cost_after": avg})
 
         # 4) immutable receipt history record
         await db.po_receipts.insert_one({
-            "id": uid(), "receipt_group_id": receipt_group_id, "receipt_no": receipt_no, "org_id": ORG_ID,
+            "id": receipt_line_id, "receipt_group_id": receipt_group_id, "receipt_no": receipt_no, "org_id": ORG_ID,
             "po_id": pid, "po_number": po["number"], "po_line_id": ln.product_id, "product_id": received_product_id,
             "product_name": (p or {}).get("name", poi["name"]), "ordered_product_id": ln.product_id,
             "ordered_product_name": poi["name"], "substitution_status": "ACCEPTED" if is_substitute else None,
