@@ -27,7 +27,8 @@ def require_owner(principal=Depends(get_current_principal)):
 def source_query(source):
     if source == "manual":
         return {"org_id": ORG_ID, "type": "PURCHASE_RECEIPT", "qty_change": {"$gt": 0},
-                "$or": [{"ref_id": None}, {"receipt_number": {"$exists": True}}]}
+                "$or": [{"ref_id": None}, {"receipt_number": {"$exists": True}}],
+                "po_receipt_line_id": {"$exists": False}}
     return {"org_id": ORG_ID, "qty_received": {"$gt": 0},
             "substitution_status": {"$ne": "REJECTED"}}
 
@@ -99,10 +100,11 @@ async def receiving_history(store_id: str, q: str = Query("", max_length=120),
     if source == "all":
         pipeline.append({"$unionWith": {"coll": "po_receipts", "pipeline": source_pipeline("po", store_id, bounds)}})
     pipeline += [
-        {"$set": {"latest": {"$arrayElemAt": [{"$ifNull": ["$receipt_corrections", []]}, -1]}}},
+        {"$set": {"latest": {"$arrayElemAt": [{"$ifNull": ["$receipt_corrections", []]}, -1]},
+                  "current_lot_id": {"$ifNull": ["$receipt_reconciliation.corrected_lot_id", "$lot_id"]}}},
         {"$lookup": {"from": "products", "localField": "product_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"name": 1, "sku": 1, "barcode": 1, "_id": 0}}], "as": "product"}},
         {"$lookup": {"from": "products", "localField": "latest.after.product_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"name": 1, "_id": 0}}], "as": "corrected_product"}},
-        {"$lookup": {"from": "inventory_lots", "localField": "lot_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"lot_number": 1, "expiry_date": 1, "quantity": 1, "supplier_id": 1, "_id": 0}}], "as": "lot"}},
+        {"$lookup": {"from": "inventory_lots", "localField": "current_lot_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"lot_number": 1, "expiry_date": 1, "quantity": 1, "supplier_id": 1, "_id": 0}}], "as": "lot"}},
         {"$set": {"lot": {"$arrayElemAt": ["$lot", 0]}}},
         {"$lookup": {"from": "suppliers", "localField": "supplier_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"company": 1, "_id": 0}}], "as": "supplier"}},
         {"$lookup": {"from": "suppliers", "localField": "lot.supplier_id", "foreignField": "id", "pipeline": [{"$match": {"org_id": ORG_ID}}, {"$project": {"company": 1, "_id": 0}}], "as": "lot_supplier"}},
@@ -136,7 +138,9 @@ async def receiving_history(store_id: str, q: str = Query("", max_length=120),
         row["original"]["invoice_reference"] = row.get("invoice_reference") or ""
         row["original"]["lot_number"] = row.get("lot_number") or ""
         history = row.get("receipt_corrections", [])
-        row["effective"] = history[-1]["after"] if history else row["original"]
+        row["effective"] = dict(history[-1]["after"]) if history else row["original"]
+        if row.get("receipt_reconciliation"):
+            row["effective"].update(row["receipt_reconciliation"].get("applied_lot_metadata", {}))
         row["revision"] = len(history)
         row["pending_reconciliation"] = bool(history and history[-1]["pending_reconciliation"])
         result.append(row)
@@ -209,12 +213,14 @@ async def correct_receipt(source: Literal["manual", "po"], receipt_id: str,
 
 def effective_po_receipt(row):
     """Report applied corrections, retaining posted values for audit."""
-    if not row.get("receipt_reconciliation"):
-        return row
     history = row.get("receipt_corrections", [])
     if not history or history[-1].get("pending_reconciliation"):
         return row
     after = history[-1]["after"]
+    if not row.get("receipt_reconciliation"):
+        return {**row, "original_invoice_reference": row.get("invoice_reference"),
+                "invoice_reference": after["invoice_reference"]}
+    after = {**after, **row["receipt_reconciliation"].get("applied_lot_metadata", {})}
     keys = ("product_id", "product_name", "supplier_id", "qty_received", "actual_unit_cost",
             "invoice_reference", "lot_number", "expiry_date", "variance_amount", "variance_percent")
     original = {key: row.get(key) for key in keys}
@@ -225,6 +231,7 @@ def effective_po_receipt(row):
             "supplier_id": after["supplier_id"], "qty_received": after["quantity"],
             "actual_unit_cost": after["unit_cost"], "invoice_reference": after["invoice_reference"],
             "lot_number": after["lot_number"], "expiry_date": after["expiry_date"],
+            "lot_id": row["receipt_reconciliation"].get("corrected_lot_id", row.get("lot_id")),
             "variance_amount": m(actual - ordered),
             "variance_percent": m((actual-ordered)*100/ordered) if ordered else 0,
             "qty_over_received": m(max(D(0), D(after["quantity"])-D(row.get("qty_outstanding_before", 0)))),
