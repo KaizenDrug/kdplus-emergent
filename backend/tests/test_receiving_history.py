@@ -150,3 +150,24 @@ async def test_real_mongo_history_filters(monkeypatch):
     finally:
         await client.drop_database(db.name)
         client.close()
+
+
+def test_po_report_uses_only_applied_values():
+    row = {"product_id": "p1", "product_name": "Original", "qty_received": 100,
+           "actual_unit_cost": 10, "ordered_unit_cost": 10, "qty_outstanding_before": 100,
+           "invoice_reference": "", "lot_id": "old-lot"}
+    after = {"product_id": "p2", "quantity": 80, "unit_cost": 12, "invoice_reference": "INV-2",
+             "supplier_id": "s1", "lot_number": "B2", "expiry_date": None}
+    row["receipt_corrections"] = [{"after": after, "pending_reconciliation": True}]
+    assert history.effective_po_receipt(row)["qty_received"] == 100
+    row["receipt_corrections"][0]["pending_reconciliation"] = False
+    assert history.effective_po_receipt(row)["invoice_reference"] == "INV-2"
+    assert history.effective_po_receipt(row)["qty_received"] == 100
+    row["receipt_reconciliation"] = {"corrected_product_name": "Replacement", "corrected_lot_id": "new-lot",
+                                     "applied_lot_metadata": {"lot_number": "B2"}}
+    result = history.effective_po_receipt(row)
+    assert result["qty_received"] == 80 and result["actual_unit_cost"] == 12
+    assert result["product_name"] == "Replacement" and result["lot_id"] == "new-lot"
+    assert result["variance_amount"] == 2 and result["variance_percent"] == 20
+    assert result["original_receipt"]["qty_received"] == 100
+    assert row["qty_received"] == 100
