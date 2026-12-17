@@ -188,7 +188,9 @@ def plan(db, source, receipt_id, expected_revision):
         require(not later or pre_qty == 0, "Untracked receipt usage is ambiguous with older stock")
         remaining = old_qty + sum((d(x["qty_change"]) for x in later), Decimal(0))
         require(remaining <= on_hand, "Untracked receipt remaining quantity is inconsistent")
-        require(not after.get("lot_number") and not after.get("expiry_date"), "Untracked product cannot receive batch or expiry metadata")
+        # Legacy PO receipts may have a reference in lot_number even when no lot exists.
+        require(all(not after.get(k) or after.get(k) == row.get(k) for k in ("lot_number", "expiry_date")),
+                "Untracked product cannot receive new batch or expiry metadata")
     require(0 <= remaining <= old_qty, "Receipt remaining quantity is invalid")
     used = old_qty - remaining
     require(new_qty >= used, "Corrected quantity is less than units already consumed")
