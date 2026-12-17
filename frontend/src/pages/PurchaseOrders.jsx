@@ -320,6 +320,7 @@ function ReceivePanel({ po, prodMap, levels, threshold, onCancel, onDone }) {
   })));
   const [busy, setBusy] = useState(false);
   const [substitutionOpen, setSubstitutionOpen] = useState({});
+  const [invoiceReference, setInvoiceReference] = useState("");
   const set = (i, k, v) => setRows((r) => r.map((x, idx) => idx === i ? { ...x, [k]: v } : x));
 
   const calc = (row) => {
@@ -367,7 +368,7 @@ function ReceivePanel({ po, prodMap, levels, threshold, onCancel, onDone }) {
     if (!lines.length) { toast.error("Enter a received quantity"); return; }
     setBusy(true);
     try {
-      await api.post(`/purchase-orders/${po.id}/receive`, { lines });
+      await api.post(`/purchase-orders/${po.id}/receive`, { lines, invoice_reference: invoiceReference });
       toast.success(lines.some((line) => line.substitution_decision === "REJECT")
         ? "Receipt processed; rejected substitute quantities were not added to stock"
         : "Received into stock");
@@ -378,6 +379,7 @@ function ReceivePanel({ po, prodMap, levels, threshold, onCancel, onDone }) {
 
   return (
     <div className="space-y-4">
+      <label className="block text-sm">Invoice / delivery receipt reference (optional)<input className="mt-1 block w-full rounded border p-2" maxLength={120} value={invoiceReference} onChange={(e) => setInvoiceReference(e.target.value)} /></label>
       <div className="text-xs text-slate-500">Enter the actual invoiced unit cost. Variances over <b>{threshold}%</b> require a reason. Backend performs the authoritative cost calculation.</div>
       {open.map((it, i) => {
         const row = rows[i];

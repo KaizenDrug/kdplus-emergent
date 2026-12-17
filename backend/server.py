@@ -8,6 +8,8 @@ from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 
 from core import db, client
+from receipt_maintenance_lock import acquire_pos_lock, release_pos_lock
+from receipt_reconciliation import JOURNAL
 import routes_auth, routes_catalog, routes_inventory, routes_pos
 import routes_purchasing, routes_customers, routes_reports, routes_admin, routes_stock
 from seed import seed_all
@@ -42,6 +44,15 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup():
+    # Single local backend worker: no API writes during offline reconciliation.
+    app.state.receipt_lock = acquire_pos_lock()
+    try:
+        if await db[JOURNAL].find_one({"active": True}):
+            raise RuntimeError("Unfinished receipt reconciliation. Resume the journal before starting POS.")
+    except BaseException:
+        release_pos_lock(app.state.receipt_lock)
+        app.state.receipt_lock = None
+        raise
     await db.users.create_index("email", unique=True)
     await db.employees.create_index("id")
     await db.products.create_index([("org_id", 1), ("name", 1)])
@@ -84,4 +95,7 @@ async def startup():
 
 @app.on_event("shutdown")
 async def shutdown():
-    client.close()
+    try:
+        client.close()
+    finally:
+        release_pos_lock(getattr(app.state, "receipt_lock", None))

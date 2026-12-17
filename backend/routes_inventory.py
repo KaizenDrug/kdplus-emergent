@@ -8,8 +8,10 @@ from core import (db, ORG_ID, uid, now_iso, m, D, MANILA,
 from inventory_lib import record_movement, get_level, set_missing_barcodes
 
 from routes_pos import _reserved_stock_for_store
+from receiving_history import router as receiving_history_router
 
 router = APIRouter(prefix="/api", tags=["inventory"])
+router.include_router(receiving_history_router)
 
 
 # ---------------- Stores & Registers ----------------
@@ -173,6 +175,7 @@ class ReceiveDraftLine(BaseModel):
 class ReceiveDraftIn(BaseModel):
     store_id: str
     supplier_id: str = ""
+    invoice_reference: str = Field(default="", max_length=120)
     lines: List[ReceiveDraftLine]
 
 @router.get("/inventory/receive-drafts")
@@ -210,6 +213,7 @@ class ReceiveIn(BaseModel):
     store_id: str
     supplier_id: Optional[str] = None
     reference: Optional[str] = ""            # e.g. PO number
+    invoice_reference: str = Field(default="", max_length=120)
     po_id: Optional[str] = None
     draft_id: Optional[str] = None
     lines: List[ReceiveLine]
@@ -250,7 +254,12 @@ async def receive_stock(body: ReceiveIn, principal=Depends(require_perm("invento
             "average_cost": avg, "latest_cost": m(ln.unit_cost), "updated_at": now_iso()}})
         await record_movement(body.store_id, ln.product_id, "PURCHASE_RECEIPT", ln.quantity,
                               unit_cost=ln.unit_cost, lot_id=lot_id, reference=body.reference or number,
-                              ref_id=body.po_id, principal=principal)
+                              ref_id=body.po_id, principal=principal,
+                              receipt_metadata={"receipt_number": number, "supplier_id": ln.supplier_id or body.supplier_id,
+                                                "invoice_reference": body.invoice_reference.strip(),
+                                                "lot_number": (ln.lot_number or number) if lot_id else (ln.lot_number or ""),
+                                                "expiry_date": ln.expiry_date, "receipt_cost_before": m(old_cost),
+                                                "receipt_latest_before": p.get("latest_cost"), "receipt_cost_after": avg})
     await audit(principal, "goods.received", "receipt", number, after={"lines": len(body.lines)}, store_id=body.store_id)
     if body.draft_id:
         await db.receive_drafts.delete_one({"org_id": ORG_ID, "id": body.draft_id, "store_id": body.store_id})

@@ -1,3 +1,4 @@
+from receiving_history import effective_po_receipt
 from fastapi import APIRouter, Depends, Query, HTTPException
 import csv
 import io
@@ -524,7 +525,8 @@ async def cost_variance_report(period: str = "30d", start: Optional[str] = None,
         {"org_id": ORG_ID, "received_at": {"$gte": s, "$lte": e}}, {"_id": 0}).sort("received_at", -1).to_list(10000)
     suppliers = {x["id"]: x for x in await db.suppliers.find({"org_id": ORG_ID}, {"_id": 0, "id": 1, "company": 1}).to_list(1000)}
     out, sup_totals = [], defaultdict(lambda: {"variance_total": D(0), "qty": D(0), "receipts": 0})
-    for r in rows:
+    for original in rows:
+        r = effective_po_receipt(original)
         qty = D(r.get("qty_received", 0))
         var_amt = D(r.get("variance_amount", 0))
         total_diff = m(var_amt * qty)

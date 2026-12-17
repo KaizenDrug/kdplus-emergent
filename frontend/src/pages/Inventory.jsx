@@ -3,6 +3,7 @@ import { useAuth } from "@/context/AuthContext";
 import InventoryColumns, { DEFAULT_COLUMNS, INVENTORY_COLUMNS, normalizeColumns } from "@/components/InventoryColumns";
 import ProductSearchSelect from "@/components/ProductSearchSelect";
 import AddInventoryItemToPO from "@/components/AddInventoryItemToPO";
+import GoodsReceivingHistory from "@/components/GoodsReceivingHistory";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import api, { peso, fmtDay, fmtDate } from "@/lib/api";
 import { PageHeader, Card, StatusBadge, Empty, StatCard } from "@/components/kit";
@@ -190,6 +191,7 @@ export default function Inventory() {
           <TabsTrigger value="levels" data-testid="tab-levels">Stock Levels</TabsTrigger>
           <TabsTrigger value="expiry" data-testid="tab-expiry">Expiry Monitor</TabsTrigger>
           <TabsTrigger value="movements" data-testid="tab-movements">Ledger</TabsTrigger>
+          {admin && <TabsTrigger value="receiving-history" data-testid="tab-receiving-history">Goods Receiving History</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="levels">
@@ -285,6 +287,7 @@ export default function Inventory() {
         </TabsContent>
 
         <TabsContent value="movements"><LedgerTab store={store} products={products} search={search} /></TabsContent>
+        {admin && <TabsContent value="receiving-history"><GoodsReceivingHistory key={store} store={store} products={products} suppliers={suppliers} /></TabsContent>}
       </Tabs>
 
       {addingToPO && <AddInventoryItemToPO product={addingToPO} store={store} suppliers={suppliers}
@@ -382,12 +385,13 @@ function ReceiveDialog({ store, suppliers, products, onClose, onSaved, draft, on
   const [draftId] = useState(() => draft?.id || crypto.randomUUID());
   const [lines, setLines] = useState(draft?.lines || [{ product_id: "", barcode: "", quantity: "", unit_cost: "", lot_number: "", expiry_date: "" }]);
   const [supplierId, setSupplierId] = useState(draft?.supplier_id || "");
+  const [invoiceReference, setInvoiceReference] = useState(draft?.invoice_reference || "");
   const [busy, setBusy] = useState(false);
   const upd = (i, k, v) => setLines((l) => l.map((x, idx) => idx === i ? { ...x, [k]: v } : x));
   const saveDraft = async () => {
     setBusy(true);
     try {
-      await api.put(`/inventory/receive-drafts/${draftId}`, { store_id: store, supplier_id: supplierId, lines });
+      await api.put(`/inventory/receive-drafts/${draftId}`, { store_id: store, supplier_id: supplierId, invoice_reference: invoiceReference, lines });
       toast.success("Draft saved. Resume it from Saved stock receipts.");
       onDraftSaved();
     } catch (e) { toast.error("Could not save draft. Your entries are still open; please try again."); }
@@ -399,7 +403,7 @@ function ReceiveDialog({ store, suppliers, products, onClose, onSaved, draft, on
     if (!valid.length) { toast.error("Add at least one line"); return; }
     setBusy(true);
     try {
-      await api.post("/inventory/receive", { draft_id: draftId, store_id: store, supplier_id: supplierId, reference: "Manual GRN", lines: valid.map((l) => ({ product_id: l.product_id, barcode: l.barcode, quantity: Number(l.quantity), unit_cost: Number(l.unit_cost) || 0, lot_number: l.lot_number, expiry_date: l.expiry_date || null })) });
+      await api.post("/inventory/receive", { draft_id: draftId, store_id: store, supplier_id: supplierId, reference: "Manual GRN", invoice_reference: invoiceReference, lines: valid.map((l) => ({ product_id: l.product_id, barcode: l.barcode, quantity: Number(l.quantity), unit_cost: Number(l.unit_cost) || 0, lot_number: l.lot_number, expiry_date: l.expiry_date || null })) });
       onSaved();
     } catch (e) { toast.error(e.response?.data?.detail || "Failed"); } finally { setBusy(false); }
   };
@@ -415,6 +419,7 @@ function ReceiveDialog({ store, suppliers, products, onClose, onSaved, draft, on
             <SelectContent>{suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.company}</SelectItem>)}</SelectContent>
           </Select>
         </label>
+        <label className="block text-sm">Invoice / delivery receipt reference (optional)<input className="mt-1 block w-full rounded border p-2" maxLength={120} value={invoiceReference} onChange={(e) => setInvoiceReference(e.target.value)} /></label>
         {!supplierId && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">Select the supplier to start adding received items.</div>}
         <div className="space-y-2 max-h-[55vh] overflow-y-auto">
           {supplierId && lines.map((l, i) => (
