@@ -383,6 +383,7 @@ function ReceiveDialog({ store, suppliers, products, onClose, onSaved, draft, on
   const [lines, setLines] = useState(draft?.lines || [{ product_id: "", barcode: "", quantity: "", unit_cost: "", lot_number: "", expiry_date: "" }]);
   const [supplierId, setSupplierId] = useState(draft?.supplier_id || "");
   const [busy, setBusy] = useState(false);
+  const productById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
   const upd = (i, k, v) => setLines((l) => l.map((x, idx) => idx === i ? { ...x, [k]: v } : x));
   const saveDraft = async () => {
     setBusy(true);
@@ -420,6 +421,14 @@ function ReceiveDialog({ store, suppliers, products, onClose, onSaved, draft, on
           {supplierId && lines.map((l, i) => (
             <div key={i} className="space-y-3 rounded-lg border border-slate-200 p-3">
               <ProductSearchSelect products={products} value={l.product_id} onChange={(v) => { upd(i, "product_id", v); upd(i, "barcode", ""); }} testId={`recv-prod-${i}`} />
+              {l.product_id && (
+                <div className="rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900" data-testid={`recv-selling-price-${i}`}>
+                  <span className="font-medium">Current selling price</span>{" "}
+                  <span className="font-bold">
+                    {productById.get(l.product_id)?.price == null ? "Unavailable" : peso(productById.get(l.product_id).price)}
+                  </span>
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(190px,1.3fr)] gap-3 items-end">
                 <label className="min-w-0 text-xs font-semibold text-slate-500">Quantity
                   <input className="mt-1 w-full min-w-0 px-2 py-2 border rounded-lg text-sm text-slate-900" placeholder="Qty" type="number" value={l.quantity} onChange={(e) => upd(i, "quantity", e.target.value)} data-testid={`recv-qty-${i}`} />
@@ -434,7 +443,7 @@ function ReceiveDialog({ store, suppliers, products, onClose, onSaved, draft, on
                   <input className="mt-1 w-full min-w-[190px] px-3 py-2 border rounded-lg text-base text-slate-900" type="date" value={l.expiry_date} onChange={(e) => upd(i, "expiry_date", e.target.value)} data-testid={`recv-expiry-${i}`} />
                 </label>
               </div>
-              {l.product_id && !products.find((p) => p.id === l.product_id)?.barcode && (
+              {l.product_id && !productById.get(l.product_id)?.barcode && (
                 <label className="block text-xs font-semibold text-slate-500">
                   Barcode (optional)
                   <input className="mt-1 w-full px-2 py-2 border rounded-lg text-sm text-slate-900" value={l.barcode || ""}
